@@ -1,0 +1,248 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AntPusher</title>
+<meta name="theme-color" content="#0a0c0f">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#101317;--card:#1a1f26;--fg:#e8eaed;--mut:#8a93a0;--acc:#ff7a1a;--ok:#3ecf6e;--bad:#ff4d4d;--b2:#4aa3ff}
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;z-index:9;background:#0a0c0f;padding:8px 10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #222}
+h1{font-size:16px;margin:0 auto 0 0;letter-spacing:.5px}
+.pill{padding:3px 8px;border-radius:10px;font-size:12px;background:#333;white-space:nowrap}
+.ok{background:var(--ok);color:#000}.bad{background:var(--bad);color:#fff}.warn{background:#e0b000;color:#000}
+button{background:#2a313b;color:var(--fg);border:0;border-radius:7px;padding:9px 12px;font-size:14px;cursor:pointer}
+button:active{filter:brightness(1.3)}
+button.p{background:var(--acc);color:#000;font-weight:600}
+button.dirty{box-shadow:0 0 0 2px #fff}
+main{padding:10px;max-width:780px;margin:auto}
+.card{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.card h2{font-size:14px;margin:0;color:var(--acc);cursor:pointer;user-select:none;display:flex;justify-content:space-between}
+.card h2:after{content:'\25BE';color:var(--mut)}
+.card.closed h2:after{content:'\25B8'}
+.card.closed .body{display:none}
+.body{margin-top:6px}
+.row{display:grid;grid-template-columns:1fr 100px;gap:4px 10px;align-items:center;padding:8px 0;border-top:1px solid #262c35}
+.row label{font-size:13px}
+.row .rs{font-size:11px;color:var(--acc);margin-left:4px}
+.row input[type=range],.row select,.row small{grid-column:1/3}
+.row input[type=range]{width:100%;accent-color:var(--acc)}
+.row small{color:var(--mut);font-size:11px;line-height:1.35}
+.row input[type=checkbox]{justify-self:end;width:22px;height:22px;accent-color:var(--acc)}
+.row.changed label{color:#ffd2b0}
+input[type=number],select{width:100%;background:#0d1014;color:var(--fg);border:1px solid #333;border-radius:6px;padding:6px;font-size:14px}
+.bl{display:grid;grid-template-columns:92px 1fr 52px;gap:6px;align-items:center;font-size:12px;margin:3px 0}
+.bl span:last-child{text-align:right;font-variant-numeric:tabular-nums;color:var(--mut)}
+.bar{position:relative;height:14px;background:#0d1014;border-radius:4px;overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0;background:var(--acc)}
+.bar.b i{background:var(--b2)}
+.bar:after{content:'';position:absolute;left:50%;top:0;bottom:0;width:1px;background:#555}
+canvas{width:100%;height:130px;background:#0d1014;border-radius:6px;display:block}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.legend{font-size:11px;color:var(--mut);margin-top:4px}
+.legend b{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 8px}
+#msg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#000c;padding:10px 14px;border-radius:8px;display:none;z-index:20;max-width:90%}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#conn{position:fixed;inset:0;background:var(--bg);z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:14px}
+#conn h1{font-size:26px;margin:0}#conn p{color:var(--mut);max-width:420px;margin:0;line-height:1.4}
+#conn button{font-size:18px;padding:14px 26px}
+.inp{background:#0d1014;color:var(--fg);border:1px solid #333;border-radius:6px;padding:8px;font-size:14px;width:100%}
+</style></head><body>
+<header>
+  <h1>AntPusher</h1>
+  <span class="pill" id="net"></span>
+  <span class="pill" id="st">…</span>
+  <span class="pill" id="vb" style="display:none"></span>
+  <span class="pill" id="rate"></span>
+  <span class="pill warn" id="inv" style="display:none">INVERTED</span>
+  <button class="p" id="save">Save</button>
+</header>
+<main>
+  <div class="card" id="live"><h2>Live</h2><div class="body">
+    <div class="bl"><span>Throttle stick</span><div class="bar b" id="b_ti"><i></i></div><span id="v_ti"></span></div>
+    <div class="bl"><span>Throttle out</span><div class="bar" id="b_t"><i></i></div><span id="v_t"></span></div>
+    <div class="bl"><span>Steer stick</span><div class="bar b" id="b_si"><i></i></div><span id="v_si"></span></div>
+    <div class="bl"><span>Steer out</span><div class="bar" id="b_s"><i></i></div><span id="v_s"></span></div>
+    <div class="bl"><span>Left motor</span><div class="bar" id="b_l"><i></i></div><span id="v_l"></span></div>
+    <div class="bl"><span>Right motor</span><div class="bar" id="b_r"><i></i></div><span id="v_r"></span></div>
+    <canvas id="cv" width="700" height="130"></canvas>
+    <div class="legend">Throttle: <b style="background:#4aa3ff"></b>stick <b style="background:#ff7a1a"></b>after acceleration limit</div>
+    <div id="chs" style="margin-top:8px"></div>
+    <div class="legend" id="info"></div>
+  </div></div>
+
+  <div id="settings"></div>
+
+  <div class="card closed" id="netCard"><h2>Connection: Bluetooth PIN &amp; WiFi</h2><div class="body">
+    <p class="legend"><b>Bluetooth PIN</b>: the app asks for it when connecting. Change it from the default 1234 so nobody else at a competition can connect.</p>
+    <div class="row" style="border:0"><input class="inp" id="pin1" type="password" placeholder="new PIN (4-16 characters)" style="grid-column:1/2"><button onclick="setPin()">Set PIN</button></div>
+    <p class="legend" id="netNow"></p>
+    <p class="legend">Add your home WiFi and/or your phone's hotspot. At power-up the robot joins the first one it finds,
+      and you open <b>http://antpusher.local</b> (or the IP shown here) while your phone stays on its normal WiFi.
+      If none is in range it makes its own AntPusher WiFi like before. Leave a password empty to keep the saved one.</p>
+    <div id="nets"></div>
+    <div class="btns"><button class="p" onclick="saveNets(true)">Save WiFi &amp; restart</button><button onclick="saveNets(false)">Save only</button></div>
+  </div></div>
+
+  <div class="card closed"><h2>Tools</h2><div class="body">
+    <p class="legend" id="calTxt">Stick calibration: press Start, move both sticks to every corner, let them spring back to centre, press Finish. Then Save.</p>
+    <div class="btns"><button id="calBtn">Start calibration</button><button id="calCancel" style="display:none">Cancel</button></div>
+    <p class="legend">Motor test (1 s, only while disarmed or with the transmitter off). Check each wheel spins FORWARD; if not, use Reverse left/right motor or Swap.</p>
+    <div class="grid2">
+      <button onclick="test(0,1)">Left forward</button><button onclick="test(1,1)">Right forward</button>
+      <button onclick="test(0,-1)">Left reverse</button><button onclick="test(1,-1)">Right reverse</button>
+    </div>
+    <p class="legend">Test power: <input type="number" id="tp" value="30" min="5" max="100" style="width:70px;display:inline-block"> %</p>
+    <div class="btns">
+      <button onclick="act('load','Reverted to saved settings')">Revert to saved</button>
+      <button onclick="if(confirm('Reset all settings to defaults? (calibration is kept)'))act('defaults','Defaults loaded, press Save to keep')">Defaults</button>
+      <button onclick="exp()">Export</button>
+      <button onclick="document.getElementById('imp').click()">Import</button>
+      <input type="file" id="imp" accept=".json" style="display:none">
+      <button id="reboot" onclick="act('reboot','Restarting…')">Restart</button>
+      <button id="discBtn" style="display:none" onclick="bleDisconnect()">Disconnect Bluetooth</button>
+    </div>
+  </div></div>
+</main>
+<div id="msg"></div>
+<div id="conn">
+  <h1>AntPusher</h1>
+  <p id="connTxt">Turn the robot on, then tap Connect and pick your AntPusher from the list.</p>
+  <button class="p" id="connBtn">Connect via Bluetooth</button>
+  <p style="font-size:12px">Needs Chrome on Android (or a laptop) with Bluetooth on. If the robot isn't listed: it may be armed and driving, or Bluetooth is off in its settings.</p>
+</div>
+<script>
+const $=s=>document.querySelector(s);
+let S=[],hist=[],calOn=false;
+// ---------- transport: WiFi (page served by the robot) or Bluetooth (app) ----------
+const BLE=location.protocol!=='http:';
+const SVC='a7e10000-5c1b-4e2a-9b8e-1f2d3c4b5a60',RXC='a7e10001-5c1b-4e2a-9b8e-1f2d3c4b5a60',TXC='a7e10002-5c1b-4e2a-9b8e-1f2d3c4b5a60';
+const enc=new TextEncoder(),dec=new TextDecoder();
+let dev=null,rxCh=null,txCh=null,linked=false,qid=0,pend=null,inbuf=new Uint8Array(0),hdr=null,chain=Promise.resolve(),polling=false,userDisc=false;
+function onNotify(e){const d=e.target.value,v=new Uint8Array(d.buffer,d.byteOffset,d.byteLength),n=new Uint8Array(inbuf.length+v.length);n.set(inbuf);n.set(v,inbuf.length);inbuf=n;parseIn()}
+function parseIn(){for(;;){
+  if(!hdr){const i=inbuf.indexOf(10);if(i<0)return;const h=dec.decode(inbuf.slice(0,i)).split(' ');hdr={id:+h[0],code:+h[1],len:+h[2]};inbuf=inbuf.slice(i+1)}
+  if(inbuf.length<hdr.len)return;
+  const body=dec.decode(inbuf.slice(0,hdr.len)),h=hdr;inbuf=inbuf.slice(hdr.len);hdr=null;
+  if(pend&&pend.id===h.id){const p=pend;pend=null;clearTimeout(p.t);h.code==200?p.res(body):p.rej(new Error(body))}}}
+function bleReq(method,path,body){
+  const run=()=>new Promise(async(res,rej)=>{
+    if(!linked)return rej(new Error('Not connected'));
+    const id=(++qid)%10000;
+    pend={id,res,rej,t:setTimeout(()=>{pend=null;inbuf=new Uint8Array(0);hdr=null;rej(new Error('Robot not answering'))},4000)};
+    const msg=enc.encode(id+' '+method+' '+path+'\n'+(body||'')+'\x04');
+    try{for(let o=0;o<msg.length;o+=180)await rxCh.writeValueWithResponse(msg.slice(o,o+180))}
+    catch(e){if(pend){clearTimeout(pend.t);pend=null}rej(e)}});
+  const p=chain.then(run,run);chain=p.catch(()=>{});return p}
+async function getText(p){if(BLE)return bleReq('GET',p);const r=await fetch(p);const t=await r.text();if(!r.ok)throw new Error(t);return t}
+async function getJ(p){return JSON.parse(await getText(p))}
+async function post(u,d){
+  const raw=typeof d=='string';let t;
+  if(BLE)t=await bleReq('POST',u,raw?d:new URLSearchParams(d||{}).toString());
+  else{const r=await fetch(u,{method:'POST',body:raw?d:new URLSearchParams(d||{})});t=await r.text();if(!r.ok)throw new Error(t)}
+  try{return JSON.parse(t)}catch(e){return t}}
+async function bleConnect(){
+  if(!navigator.bluetooth){$('#connTxt').textContent='This browser has no Web Bluetooth. Use Chrome on Android (Bluetooth + Location on).';return}
+  try{dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
+    dev.addEventListener('gattserverdisconnected',onDisc);userDisc=false;await gattUp()}
+  catch(e){if(e.name!='NotFoundError')toast(e.message)}}
+async function gattUp(){
+  $('#connTxt').textContent='Connecting to '+(dev.name||'robot')+'…';
+  const g=await dev.gatt.connect(),s=await g.getPrimaryService(SVC);
+  rxCh=await s.getCharacteristic(RXC);txCh=await s.getCharacteristic(TXC);
+  txCh.removeEventListener('characteristicvaluechanged',onNotify);txCh.addEventListener('characteristicvaluechanged',onNotify);
+  await txCh.startNotifications();
+  inbuf=new Uint8Array(0);hdr=null;pend=null;chain=Promise.resolve();linked=true;
+  await bleAuth();
+  $('#conn').style.display='none';$('#discBtn').style.display='';
+  await build();loadNets();if(!polling){polling=true;poll()}}
+async function bleAuth(){
+  const key='pin_'+dev.id;let pin=localStorage.getItem(key)||'1234';
+  for(let i=0;i<4;i++){
+    try{await bleReq('POST','/auth','pin='+encodeURIComponent(pin));localStorage.setItem(key,pin);return}
+    catch(e){if(!/PIN/.test(e.message))throw e;pin=prompt(i?'Wrong PIN, try again':'Robot PIN','');if(pin===null)break}}
+  dev.gatt.disconnect();throw new Error('PIN needed')}
+function onDisc(){linked=false;$('#st').textContent='DISCONNECTED';$('#st').className='pill bad';
+  if(userDisc){showConn();return}
+  let n=0;const again=async()=>{if(linked||userDisc)return;try{await gattUp()}catch(e){if(++n<20)setTimeout(again,1500);else showConn()}};setTimeout(again,800)}
+function bleDisconnect(){userDisc=true;if(dev&&dev.gatt.connected)dev.gatt.disconnect();else showConn()}
+function showConn(){$('#connTxt').textContent='Turn the robot on, then tap Connect and pick your AntPusher from the list.';$('#conn').style.display='flex';$('#discBtn').style.display='none'}
+async function setPin(){const p=$('#pin1').value;try{await post('/api/pin',{pin:p});if(BLE&&dev)localStorage.setItem('pin_'+dev.id,p);$('#pin1').value='';toast('PIN changed')}catch(e){toast(e.message)}}
+function toast(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(m._t);m._t=setTimeout(()=>m.style.display='none',2500)}
+function dirty(v){$('#save').classList.toggle('dirty',v)}
+$('#save').onclick=async()=>{await post('/api/save');dirty(false);document.querySelectorAll('.row.changed').forEach(r=>r.classList.remove('changed'));toast('Saved to flash')};
+async function act(a,t){try{await post('/api/'+a);toast(t);if(a!='reboot'){await build();dirty(a=='defaults')}}catch(e){toast(e.message)}}
+function card(title,closed){const c=document.createElement('div');c.className='card'+(closed?' closed':'');c.innerHTML='<h2></h2><div class="body"></div>';c.querySelector('h2').textContent=title;return c}
+document.addEventListener('click',e=>{if(e.target.tagName=='H2')e.target.parentNode.classList.toggle('closed')});
+async function build(){
+  S=await getJ('/api/schema');
+  const m=$('#settings');m.innerHTML='';const g={};
+  S.forEach(s=>{if(!g[s.g]){g[s.g]=card(s.g,s.g=='Calibration'||s.g=='WiFi'||s.g=='Battery');m.appendChild(g[s.g])}g[s.g].querySelector('.body').appendChild(row(s))});
+}
+function row(s){
+  const r=document.createElement('div');r.className='row';
+  const lab=document.createElement('label');lab.textContent=s.l+(s.u?' ('+s.u+')':'');
+  if(s.r){const x=document.createElement('span');x.className='rs';x.textContent='restart';lab.appendChild(x)}
+  r.appendChild(lab);let ctl,rng;
+  const send=async v=>{try{const j=await post('/api/set',{k:s.k,v});s.v=j.v;sync();dirty(true);r.classList.add('changed')}catch(e){toast(e.message)}};
+  if(s.t=='b'){ctl=document.createElement('input');ctl.type='checkbox';ctl.onchange=()=>send(ctl.checked?1:0)}
+  else if(s.t=='e'){ctl=document.createElement('select');s.o.split('|').forEach((o,i)=>{const op=document.createElement('option');op.value=i;op.textContent=o;ctl.appendChild(op)});ctl.onchange=()=>send(ctl.value)}
+  else{ctl=document.createElement('input');ctl.type='number';ctl.min=s.mn;ctl.max=s.mx;ctl.step=s.st;ctl.inputMode='decimal';ctl.onchange=()=>send(ctl.value);
+    rng=document.createElement('input');rng.type='range';rng.min=s.mn;rng.max=s.mx;rng.step=s.st;
+    rng.oninput=()=>{ctl.value=rng.value};rng.onchange=()=>send(rng.value)}
+  r.appendChild(ctl);if(rng)r.appendChild(rng);
+  if(s.h){const h=document.createElement('small');h.textContent=s.h;r.appendChild(h)}
+  function sync(){if(s.t=='b')ctl.checked=s.v>.5;else{ctl.value=+(+s.v).toFixed(3);if(rng)rng.value=s.v}}
+  sync();return r;
+}
+function bar(id,v,txt){const e=$('#b_'+id).firstChild,a=Math.max(-1,Math.min(1,v));
+  if(a>=0){e.style.left='50%';e.style.width=a*50+'%'}else{e.style.left=(50+a*50)+'%';e.style.width=(-a*50)+'%'}
+  $('#v_'+id).textContent=txt!==undefined?txt:Math.round(v*100)+'%'}
+function chans(ch){const d=$('#chs');if(d.children.length!=ch.length){d.innerHTML='';ch.forEach((_,i)=>{d.insertAdjacentHTML('beforeend','<div class="bl"><span>CH'+(i+1)+'</span><div class="bar b" id="b_c'+i+'"><i></i></div><span id="v_c'+i+'"></span></div>')})}
+  ch.forEach((u,i)=>bar('c'+i,(u-1500)/500,u))}
+function draw(){const c=$('#cv'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);
+  x.strokeStyle='#333';x.beginPath();x.moveTo(0,H/2);x.lineTo(W,H/2);x.stroke();
+  [['ti','#4aa3ff'],['t','#ff7a1a']].forEach(([k,col])=>{x.strokeStyle=col;x.lineWidth=2;x.beginPath();
+    hist.forEach((p,i)=>{const X=i*W/199,Y=H/2-p[k]*(H/2-4);i?x.lineTo(X,Y):x.moveTo(X,Y)});x.stroke()})}
+async function poll(){
+  if(BLE&&!linked){setTimeout(poll,300);return}
+  try{const j=await getJ('/api/status');
+    const st=$('#st');st.textContent=j.st;st.className='pill '+(j.st=='DRIVING'?'ok':j.sig?'warn':'bad');
+    bar('ti',j.ti);bar('t',j.t);bar('si',j.si);bar('s',j.s);bar('l',j.l);bar('r',j.r);chans(j.ch);
+    $('#rate').textContent=['RATE LOW','RATE MID','RATE FULL'][j.rate];
+    $('#net').textContent=BLE?'Bluetooth':(j.sta?('WiFi '+j.rssi+' dBm'):'own WiFi');$('#net').className='pill '+(!BLE&&j.sta&&j.rssi<-80?'warn':'');
+    if(j.pd&&!window._pw){window._pw=1;toast('Tip: change the Bluetooth PIN (Connection card)')}
+    $('#inv').style.display=j.inv?'':'none';
+    const vb=$('#vb');if(j.vb>0){vb.style.display='';vb.textContent=j.vb.toFixed(2)+'V '+(j.cells?j.cells+'S':'');vb.className='pill '+(j.low?'bad':'')}else vb.style.display='none';
+    $('#info').textContent='Receiver frames/s: '+j.fr+'  |  control loop: '+j.hz+' Hz  |  fw '+j.fw+(j.reboot?'  |  RESTART NEEDED for protocol change':'');
+    $('#reboot').className=j.reboot?'p':'';
+    hist.push(j);if(hist.length>200)hist.shift();draw();
+  }catch(e){$('#st').textContent='OFFLINE';$('#st').className='pill bad'}
+  setTimeout(poll,BLE?150:100);
+}
+async function test(m,dir){try{await post('/api/test',{m,p:dir*(+$('#tp').value||30)/100})}catch(e){toast(e.message)}}
+$('#calBtn').onclick=async()=>{
+  try{if(!calOn){await post('/api/cal',{s:'start'});calOn=true;$('#calBtn').textContent='Finish (sticks centred)';$('#calCancel').style.display='';$('#calTxt').textContent='Move both sticks to every corner now. Then let go so they centre, and press Finish.'}
+  else{await post('/api/cal',{s:'finish'});calOff();await build();dirty(true);toast('Calibrated. Press Save to keep it.')}}
+  catch(e){toast(e.message);calOff()}};
+$('#calCancel').onclick=async()=>{await post('/api/cal',{s:'cancel'});calOff()};
+function calOff(){calOn=false;$('#calBtn').textContent='Start calibration';$('#calCancel').style.display='none';$('#calTxt').textContent='Stick calibration: press Start, move both sticks to every corner, let them spring back to centre, press Finish. Then Save.'}
+async function exp(){const j=await getText('/api/export');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j],{type:'application/json'}));a.download='antpusher-settings.json';a.click()}
+$('#imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;const t=await f.text();const r=await post('/api/import',t);await build();dirty(true);toast('Imported '+r.n+' settings. Press Save to keep.')};
+async function loadNets(){
+  const j=await getJ('/api/nets');const d=$('#nets');d.innerHTML='';
+  $('#netNow').innerHTML='<b>WiFi</b> (backup / at home): '+(j.sta?('connected to <b>'+j.cur.replace(/</g,'&lt;')+'</b>, http://'+j.host+' or http://'+j.ip):'if no saved network is found the robot makes its own AntPusher WiFi (password pushpush, http://192.168.4.1).');
+  const lbl=['Network 1 (e.g. home WiFi)','Network 2 (e.g. phone hotspot)','Network 3'];
+  for(let i=0;i<3;i++){d.insertAdjacentHTML('beforeend','<div class="row"><label>'+lbl[i]+'</label><span></span>'+
+    '<input id="ns'+i+'" placeholder="WiFi name" style="grid-column:1/3" autocapitalize="off">'+
+    '<input id="np'+i+'" type="password" placeholder="'+(j.pw[i]?'password saved (leave empty to keep)':'password')+'" style="grid-column:1/3">'+'</div>');
+    $('#ns'+i).value=j.ssid[i]}
+  document.querySelectorAll('#nets input').forEach(e=>{e.style.cssText+=';background:#0d1014;color:#e8eaed;border:1px solid #333;border-radius:6px;padding:8px;font-size:14px;width:100%'})
+}
+async function saveNets(rb){const d={};for(let i=0;i<3;i++){d['s'+i]=$('#ns'+i).value;d['p'+i]=$('#np'+i).value}
+  try{await post('/api/nets',d);if(rb){toast('Saved. Restarting – reconnect in ~15 s');await post('/api/reboot')}else{toast('Networks saved (used after restart)');loadNets()}}catch(e){toast(e.message)}}
+$('#connBtn').onclick=bleConnect;
+if(BLE){showConn();if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}
+else build().then(()=>{loadNets();poll()});
+</script></body></html>
