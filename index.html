@@ -41,7 +41,7 @@ input[type=number],select{width:100%;background:#0d1014;color:var(--fg);border:1
 canvas{width:100%;height:130px;background:#0d1014;border-radius:6px;display:block}
 .btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .legend{font-size:11px;color:var(--mut);margin-top:4px}
-.legend b{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 8px}
+.legend b.sw{display:inline-block;width:10px;height:3px;vertical-align:middle;margin:0 4px 0 8px}
 #msg{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#000c;padding:10px 14px;border-radius:8px;display:none;z-index:20;max-width:90%}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 #conn{position:fixed;inset:0;background:var(--bg);z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;gap:14px}
@@ -67,7 +67,7 @@ canvas{width:100%;height:130px;background:#0d1014;border-radius:6px;display:bloc
     <div class="bl"><span>Left motor</span><div class="bar" id="b_l"><i></i></div><span id="v_l"></span></div>
     <div class="bl"><span>Right motor</span><div class="bar" id="b_r"><i></i></div><span id="v_r"></span></div>
     <canvas id="cv" width="700" height="130"></canvas>
-    <div class="legend">Throttle: <b style="background:#4aa3ff"></b>stick <b style="background:#ff7a1a"></b>after acceleration limit</div>
+    <div class="legend">Throttle: <b class="sw" style="background:#4aa3ff"></b>stick <b class="sw" style="background:#ff7a1a"></b>after acceleration limit</div>
     <div id="chs" style="margin-top:8px"></div>
     <div class="legend" id="info"></div>
   </div></div>
@@ -119,8 +119,10 @@ let S=[],hist=[],calOn=false;
 const BLE=location.protocol!=='http:';
 const SVC='a7e10000-5c1b-4e2a-9b8e-1f2d3c4b5a60',RXC='a7e10001-5c1b-4e2a-9b8e-1f2d3c4b5a60',TXC='a7e10002-5c1b-4e2a-9b8e-1f2d3c4b5a60';
 const enc=new TextEncoder(),dec=new TextDecoder();
-let dev=null,rxCh=null,txCh=null,linked=false,qid=0,pend=null,inbuf=new Uint8Array(0),hdr=null,chain=Promise.resolve(),polling=false,userDisc=false;
-function onNotify(e){const d=e.target.value,v=new Uint8Array(d.buffer,d.byteOffset,d.byteLength),n=new Uint8Array(inbuf.length+v.length);n.set(inbuf);n.set(v,inbuf.length);inbuf=n;parseIn()}
+let dev=null,rxCh=null,txCh=null,linked=false,qid=0,pend=null,inbuf=new Uint8Array(0),hdr=null,chain=Promise.resolve(),polling=false,userDisc=false,probeLen=-1;
+function onNotify(e){const d=e.target.value,v=new Uint8Array(d.buffer,d.byteOffset,d.byteLength);
+  if(probeLen>=0){probeLen=Math.max(probeLen,v.length);return}
+  const n=new Uint8Array(inbuf.length+v.length);n.set(inbuf);n.set(v,inbuf.length);inbuf=n;if(pend)pend.kick();parseIn()}
 function parseIn(){for(;;){
   if(!hdr){const i=inbuf.indexOf(10);if(i<0)return;const h=dec.decode(inbuf.slice(0,i)).split(' ');hdr={id:+h[0],code:+h[1],len:+h[2]};inbuf=inbuf.slice(i+1)}
   if(inbuf.length<hdr.len)return;
@@ -130,7 +132,8 @@ function bleReq(method,path,body){
   const run=()=>new Promise(async(res,rej)=>{
     if(!linked)return rej(new Error('Not connected'));
     const id=(++qid)%10000;
-    pend={id,res,rej,t:setTimeout(()=>{pend=null;inbuf=new Uint8Array(0);hdr=null;rej(new Error('Robot not answering'))},4000)};
+    const fail=()=>{pend=null;inbuf=new Uint8Array(0);hdr=null;rej(new Error('Robot not answering'))};
+    pend={id,res,rej,t:setTimeout(fail,4000),kick(){clearTimeout(this.t);this.t=setTimeout(fail,2500)}};
     const msg=enc.encode(id+' '+method+' '+path+'\n'+(body||'')+'\x04');
     try{for(let o=0;o<msg.length;o+=180)await rxCh.writeValueWithResponse(msg.slice(o,o+180))}
     catch(e){if(pend){clearTimeout(pend.t);pend=null}rej(e)}});
@@ -146,7 +149,7 @@ async function bleConnect(){
   if(!navigator.bluetooth){$('#connTxt').textContent='This browser has no Web Bluetooth. Use Chrome on Android (Bluetooth + Location on).';return}
   try{dev=await navigator.bluetooth.requestDevice({filters:[{services:[SVC]}]});
     dev.addEventListener('gattserverdisconnected',onDisc);userDisc=false;await gattUp()}
-  catch(e){if(e.name!='NotFoundError')toast(e.message)}}
+  catch(e){if(e.name!='NotFoundError'){showConn();$('#connTxt').textContent=e.message;try{dev&&dev.gatt.disconnect()}catch(_){}}}}
 async function gattUp(){
   $('#connTxt').textContent='Connecting to '+(dev.name||'robot')+'…';
   const g=await dev.gatt.connect(),s=await g.getPrimaryService(SVC);
@@ -155,17 +158,26 @@ async function gattUp(){
   await txCh.startNotifications();
   inbuf=new Uint8Array(0);hdr=null;pend=null;chain=Promise.resolve();linked=true;
   await bleAuth();
+  $('#connTxt').textContent='Loading settings…';
+  let err;for(let i=0;i<3;i++){try{await build();err=null;break}catch(e){err=e}}
+  if(err)throw new Error('Connected, but loading settings failed ('+err.message+'). Move closer and try again.');
   $('#conn').style.display='none';$('#discBtn').style.display='';
-  await build();loadNets();if(!polling){polling=true;poll()}}
+  loadNets().catch(()=>{});if(!polling){polling=true;poll()}}
+async function bleProbe(){ // how big a Bluetooth packet actually arrives on this phone/PC
+  probeLen=0;await rxCh.writeValueWithResponse(enc.encode('0 GET /probe\n\x04'));
+  await new Promise(r=>setTimeout(r,900));const n=probeLen;probeLen=-1;inbuf=new Uint8Array(0);hdr=null;
+  return n>=20?n:20}
 async function bleAuth(){
   const key='pin_'+dev.id;let pin=localStorage.getItem(key)||'1234';
+  const c=await bleProbe();
   for(let i=0;i<4;i++){
-    try{await bleReq('POST','/auth','pin='+encodeURIComponent(pin));localStorage.setItem(key,pin);return}
+    try{await bleReq('POST','/auth','pin='+encodeURIComponent(pin)+'&c='+c);localStorage.setItem(key,pin);return}
     catch(e){if(!/PIN/.test(e.message))throw e;pin=prompt(i?'Wrong PIN, try again':'Robot PIN','');if(pin===null)break}}
   dev.gatt.disconnect();throw new Error('PIN needed')}
 function onDisc(){linked=false;$('#st').textContent='DISCONNECTED';$('#st').className='pill bad';
   if(userDisc){showConn();return}
-  let n=0;const again=async()=>{if(linked||userDisc)return;try{await gattUp()}catch(e){if(++n<20)setTimeout(again,1500);else showConn()}};setTimeout(again,800)}
+  showConn();$('#connTxt').textContent='Connection lost – reconnecting…';
+  let n=0;const again=async()=>{if(linked||userDisc)return;try{await gattUp()}catch(e){if(++n<10)setTimeout(again,1500);else{showConn();$('#connTxt').textContent='Lost the robot. Check it is on and nearby, then tap Connect.'}}};setTimeout(again,800)}
 function bleDisconnect(){userDisc=true;if(dev&&dev.gatt.connected)dev.gatt.disconnect();else showConn()}
 function showConn(){$('#connTxt').textContent='Turn the robot on, then tap Connect and pick your AntPusher from the list.';$('#conn').style.display='flex';$('#discBtn').style.display='none'}
 async function setPin(){const p=$('#pin1').value;try{await post('/api/pin',{pin:p});if(BLE&&dev)localStorage.setItem('pin_'+dev.id,p);$('#pin1').value='';toast('PIN changed')}catch(e){toast(e.message)}}

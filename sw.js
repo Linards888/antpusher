@@ -1,6 +1,6 @@
 // Offline support: after the first visit the app opens with no internet.
 // Bump VERSION whenever index.html changes so phones pick up the new page.
-const VERSION = 'antpusher-v2';
+const VERSION = 'antpusher-v3';
 const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
